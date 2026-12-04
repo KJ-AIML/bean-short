@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bean-Head Cartoon Shorts"
+  short_description: "Render a narrated cartoon short from a new story"
+  default_prompt: "Use $bean-short to turn my story into a narrated vertical cartoon and render the MP4."

@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "title": "Pocket Moon",
+  "cast": [{"id":"pip","name":"Pip","style":"robot","color":"#528f95","accent":"#eec26e"}],
+  "art": [
+    {"id":"moon-puddle","paths":[
+      {"d":"M3 56Q7 43 27 46Q35 34 54 39Q74 37 90 47Q106 58 88 65Q78 67 66 65Q51 76 32 68Q7 72 3 56Z","fill":"#44818d","stroke":"#322f46","width":2.5},
+      {"d":"M39 48Q42 59 61 53Q55 65 42 60Q34 58 32 52Z","fill":"#ffdc89"},
+      {"d":"M13 58Q19 55 27 55M65 46Q75 45 82 49M63 63Q70 61 79 61","fill":"none","stroke":"#87c7c1","width":1.8}]},
+    {"id":"silver-rings","paths":[
+      {"d":"M3 56Q7 43 27 46Q35 34 54 39Q74 37 90 47Q106 58 88 65Q78 67 66 65Q51 76 32 68Q7 72 3 56Z","fill":"#44818d","stroke":"#322f46","width":2.5},
+      {"d":"M15 56Q46 39 84 54Q52 71 15 56ZM28 55Q50 45 72 54Q52 64 28 55ZM42 55Q50 50 57 54Q50 59 42 55Z","fill":"none","stroke":"#efdda7","width":2}]},
+    {"id":"pocket-mirror","paths":[
+      {"d":"M44 55H55L58 90Q50 97 42 90Z","fill":"#c08254","stroke":"#302b3d","width":3},
+      {"d":"M16 35A34 32 0 1 0 84 35A34 32 0 1 0 16 35Z","fill":"#e3b875","stroke":"#302b3d","width":3},
+      {"d":"M23 35A27 25 0 1 0 77 35A27 25 0 1 0 23 35Z","fill":"#416a80","stroke":"#895e54","width":2},
+      {"d":"M42 18Q36 39 62 36Q53 53 38 43Q27 32 42 18Z","fill":"#ffdf93"},
+      {"d":"M60 19L67 24M64 16L70 20","fill":"none","stroke":"#b5dad0","width":2}]}
+  ],
+  "shots":[
+    {"say":"At midnight, Pip found the moon in a puddle.","set":"night","camera":"wide","actors":[{"id":"pip","x":0.27,"y":0.53,"size":0.69,"pose":"point","cue":"found"}],"props":[{"kind":"moon-puddle","x":0.65,"y":0.65,"size":0.51}],"sounds":[{"type":"chime","cue":"moon"}]},
+    {"say":"He dropped a coin.","set":"night","camera":"push","actors":[{"id":"pip","x":0.25,"y":0.51,"pose":"reach","cue":"dropped"}],"props":[{"kind":"moon-puddle","x":0.65,"y":0.65,"size":0.51},{"kind":"coin","x":0.61,"y":0.40,"toX":0.64,"toY":0.65,"size":0.12,"motion":"fall","cue":"dropped"}],"sounds":[{"type":"splash","cue":"coin"}]},
+    {"say":"The moon broke into silver rings.","set":"diagram","camera":"detail","focusY":0.49,"props":[{"kind":"silver-rings","x":0.5,"y":0.49,"size":0.9,"motion":"pulse","cue":"broke"}],"sounds":[{"type":"whoosh","cue":"rings"}]},
+    {"say":"Pip waited. When the water settled, the moon came back.","set":"night","camera":"pull","actors":[{"id":"pip","x":0.27,"y":0.53,"size":0.69,"pose":"cheer","cue":"back"}],"props":[{"kind":"silver-rings","x":0.65,"y":0.65,"size":0.48},{"kind":"moon-puddle","x":0.65,"y":0.65,"size":0.51,"enter":true,"cue":"settled"}],"sounds":[{"type":"chime","cue":"back"}]},
+    {"say":"This time he took it home in his pocket mirror.","set":"night","camera":"push","actors":[{"id":"pip","x":0.31,"y":0.53,"size":0.73,"pose":"cheer","cue":"mirror"}],"props":[{"kind":"pocket-mirror","x":0.65,"y":0.5,"size":0.38,"toSize":0.48,"motion":"swing","cue":"pocket"}],"effect":"sparkle","cue":"mirror","sounds":[{"type":"chime","cue":"mirror"}]}
+  ]
+}
