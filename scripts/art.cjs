@@ -296,8 +296,79 @@ function drawHead(b,style,q) {
   ctx.restore();
 }
 
+const HEAD='M35.5 23C38.3 15.5 48.2 13.4 55.6 15.1C63.9 16.5 68 21.4 68 28.4C67.4 36.2 64.2 41 56.9 43.2C49.7 45.5 42 43.1 37.8 38.4C33.8 33.8 32.7 27.6 35.5 23Z';
+
+// Seen from behind: the same silhouette with the garment back, the back of the head, and no face.
+function backBody(b,style) {
+  const m=b.main,a=b.trim;
+  if(style==='robot'){
+    b.p('M38 44L62 43L64 70L36 71Z',m.base);b.p('M42 49L58 48.5L58.5 64L41.5 64.5Z',m.shade,INK,.8);
+    b.l('M44 53L56 52.6 M44 57L56 56.6 M44 61L56 60.6',m.light,.8);return;
+  }
+  const long=style==='maker'||style==='scholar';
+  b.p(long?'M43 41L57 41Q62 43 63 48L60.6 57L64 77Q50 80 36 77L39.4 57L37 48Q38 43 43 41Z':'M44 41L56 41Q61.4 43 62 48L60 57L63 72.8Q57 75.1 50 73.9Q42.7 75 36.7 73L39.9 56.5L38.6 48Q38 43.9 44 41Z',m.base);
+  b.p(long?'M41 45Q43 60 40.5 76L44 76.6Q46 60 44 45Z':'M41 45Q43 58 40 72L43.5 72.8Q45.5 58 44 45Z',m.shade,null);
+  if(style==='kid'||style==='explorer'){
+    b.p('M39.1 58.7Q49.2 60.2 60.2 57.7L60.6 60.2Q50.4 62.5 38.8 61.5Z','#9c6756',INK,.7);
+    b.p('M57 41.8L53.3 42.4Q56 47 50.4 51.1Q45 55.5 39.9 57.1L40.1 61Q51 58.6 58.9 51.3Q62.5 48 61.7 45Z',a.base);
+  } else if(style==='maker'){
+    b.p('M38.8 57.6Q50 56.2 61.2 56.8L61.2 59.2Q50 58.6 38.6 60Z',a.light,INK,.69);
+    b.p('M50 58Q45 54.5 44 57.5Q44.5 61 50 59Z M50 58Q55 54.5 56 57.5Q55.5 61 50 59Z',a.base,INK,.7);
+    b.l('M49 59.5L46.5 66 M51 59.5L53.5 66',a.base,1.4);
+    b.l('M44.5 42.5L49 56 M55.5 42.5L51 56',a.base,1.1);
+  } else {
+    b.p('M37 75.2Q49.9 77.6 62.6 75L63.3 78.2Q49 81 36.2 78.5Z',a.light,INK,.65);b.l('M40 57.5Q50 61 60.2 58',m.deep,.83);
+  }
+}
+
+function backHead(b,style) {
+  const ctx=b.c,m=b.main,a=b.trim;
+  if(style==='robot'){
+    b.l('M50.4 14.9L52.2 7.1',INK,1.05);b.e(52.4,6,2.55,2.45,a.base,INK,.91);
+    b.p('M33.7 21.1L36.9 16.7L63.4 14.5L67.3 18.2L66.3 39.4L61.1 42.6L36.4 41L32.7 36.7Z',m.base);
+    b.p('M39 22L61 20.6L61.5 36L39.5 37Z',m.shade,INK,.8);b.e(45,29,1.6,1.6,a.light,INK,.6);b.e(55,28.6,1.6,1.6,a.light,INK,.6);
+    b.p('M44.6 42.1L55.8 41.4L55.7 43.9L44.8 44.3Z',METAL,INK,.72);return;
+  }
+  b.p('M47.8 40L53.7 40L53.5 44.1Q50.8 46.1 48.5 44.5Z',WHITE,INK,.84);
+  ear(b);b.e(66.3,29.9,2.55,3.23,WHITE,INK,.79,.25);
+  const hairColor=style==='scholar'?'#d0ccc0':HAIR;
+  ctx.save();
+  const clip=new (require('./runtime.cjs').getCanvas().Path2D)(HEAD);
+  b.p(HEAD,WHITE,null);ctx.clip(clip);
+  const low=style==='scholar'?42.5:42;
+  b.p(`M30 10L72 10L72 ${low-3}Q51 ${low+7} 30 ${low-3}Z`,hairColor,null);
+  b.l('M40 20Q45 30 43 36 M51 18Q52 28 50 37 M60 20Q57 30 58 35',style==='scholar'?'#f3ead9':HAIR_LIGHT,.8);
+  ctx.restore();
+  b.p(HEAD,null,INK,1.12);
+  if(style==='kid'){
+    b.p('M33.4 21.5Q50 15.5 67.6 21.5L68.2 24.4Q50 18.6 33.2 24.7Z',a.base,INK,.65);
+    b.p('M50 21.4L45.5 30.5L48.6 30L50.6 23.4L52.6 30.2L55.5 30.6Z',a.base,INK,.7);
+  } else if(style==='maker'){
+    b.p('M33 18.6Q50 8 68 18.6L68.4 21.6Q50 12.2 33 21.8Z',a.pale,INK,.7);
+    b.e(50.3,9.5,7.2,5.8,HAIR,INK,.9);b.l('M46 8.6Q50 6.4 54.6 8.8',HAIR_LIGHT,.75);
+  } else if(style==='explorer'){
+    b.p('M36.4 17.6L39.2 8.6Q41 5.6 45.5 7L50.8 8.6L56.8 6.8Q60.6 5.8 62.4 9.8L66.5 18.2Z',m.base);
+    b.p('M37 15.4Q49 12.3 64.3 15L65 18.3L36.4 19.4Z',a.shade,INK,.69);
+    b.p('M27.3 20.2Q50 13.6 72.7 20.2Q74.4 22.4 70 22.6Q50 17.6 30 22.6Q25.6 22.4 27.3 20.2Z',m.light);
+  }
+}
+
+function drawBackHumanoid(b,style,q) {
+  const ctx=b.c,robot=style==='robot';
+  footwear(b,style);
+  const bob=.39*Math.sin(q.t*2.6)-q.cheer*.52*Math.abs(Math.sin(q.t*5));
+  ctx.save();ctx.translate(0,bob);
+  // From behind, both arms hang beside the body; mirrored front poses would read backwards.
+  const rest={...q,name:q.name==='cheer'||q.name==='wave'||q.name==='surprise'?q.name:'idle'};
+  arms(b,rest,'rear',robot);arms(b,{...rest,point:0,wave:rest.wave},'front',robot);
+  backBody(b,style);
+  ctx.save();ctx.translate(50,40.7);ctx.rotate(.013*Math.sin(q.t*2.4)+.06*q.sad);ctx.translate(-50,-40.7);backHead(b,style);ctx.restore();
+  ctx.restore();
+}
+
 function drawHumanoid(b,style,q) {
   const ctx=b.c,robot=style==='robot';
+  if(q.away)return drawBackHumanoid(b,style,q);
   footwear(b,style);
   const bob=(robot ? .23 : .39)*Math.sin(q.t*2.6)+(q.sad*.78-q.surprise*.95)-q.cheer*.52*Math.abs(Math.sin(q.t*5));
   ctx.save();ctx.translate(0,bob);
@@ -360,7 +431,7 @@ function drawActor(ctx,definition,placement,sizePx,state={},artDef) {
   ctx.save();
   try {
     iconSpace(ctx,sizePx,placement.facing);
-    const q=poseState(placement,state);
+    const q=poseState(placement,state);q.away=placement.facing==='away';
     if(artDef){
       // Custom silhouettes are rigid cutouts. Pose changes lean the whole drawing.
       ctx.translate(50,64);

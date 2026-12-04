@@ -36,6 +36,7 @@ Codex saves the editable `.story.json` and the finished MP4 in your project. The
 | :--- | :--- | :--- |
 | **One Drop Too Many** | Milo fills a cup past the line. A cutaway shows how the siphon drains it. | [Watch the lesson](examples/one-drop-too-many.mp4) |
 | **Pocket Moon** | A robot drops a coin into a puddle. The ripples start on a spoken cue. | [Watch the short](examples/pocket-moon-preview.mp4) · [Storyboard JSON](examples/pocket-moon.json) |
+| **The Getaway Duck** | A duck steals a pie, and the cook chases it down the coast road. The short is directed like a film. It uses close-ups, an over-the-shoulder shot, a whip pan, a scrolling story setting, a fade and a pull-back reveal. | [Watch the short](examples/getaway-duck-preview.mp4) · [Storyboard JSON](examples/getaway-duck.json) |
 
 Render *Pocket Moon* from the project where you ran the install command.
 
