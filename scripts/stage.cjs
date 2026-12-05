@@ -4,11 +4,13 @@ const {drawActor, drawProp} = require('./art.cjs');
 const {drawSetting} = require('./scenery.cjs');
 const {cueTime} = require('./story.cjs');
 const {getCanvas} = require('./runtime.cjs');
+const {custom} = require('./ink.cjs');
 
 const W=720, H=1280, TAU=2*Math.PI;
 const INK='#302738', PAPER='#fff0cc', GOLD='#f5c46a';
 const darkSets=new Set(['night','space','diagram']);
 const memory=new WeakMap();
+const isDark=(data,set)=>darkSets.has(set)||Boolean(data.sets.get(set)?.dark);
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 const mix=(a,b,v)=>a+(b-a)*v;
 const ease=x=>{x=clamp(x);return x*x*(3-2*x);};
@@ -46,7 +48,8 @@ function compile(story,timeline) {
     },null)?.entry;
     return {shot,beat,actors,props,speaker,effectAt:cueTime(beat,shot.cue),captions:captionPairs(beat.words)};
   });
-  const data={timeline,art,shots,titleLayout:null,transition:null,bounds:new Map(),probe:null};memory.set(story,data);return data;
+  const sets=new Map((story.sets||[]).map(item=>[item.id,item]));
+  const data={timeline,art,sets,shots,titleLayout:null,transition:null,bounds:new Map(),probe:null};memory.set(story,data);return data;
 }
 
 function camera(shot,t,progress,index) {
@@ -292,24 +295,146 @@ function effects(c,record,time,locations) {
   c.restore();
 }
 
+// ---- Cinematic lens -------------------------------------------------------
+// The stage is composed in 720x1280 design units exactly as before. A cinematic
+// camera then frames part of that stage: it can crop to a face, push across the
+// set, cut on a spoken word, roll, or shake like a handheld shot.
+const PARTS={face:-.21,body:.05,feet:.42};
+const curves={smooth:ease,linear:clamp,snap:x=>{x=clamp(x);return 1-Math.pow(1-x,3.2);}};
+const identityLens={zoom:1,apply(){},toScreen:(x,y)=>({x,y}),offsetX:0};
+
+function targetOf(rec,locations,name) {
+  const live=locations.find(o=>(o.entry.def?o.entry.item.id:o.entry.item.kind)===name);
+  if(live)return {x:live.center,y:live.y,size:live.size,actor:Boolean(live.entry.def)};
+  const entry=[...rec.actors,...rec.props].find(e=>(e.def?e.item.id:e.item.kind)===name);
+  return entry?{x:entry.item.x*W,y:entry.item.y*H,size:entry.item.size*W,actor:Boolean(entry.def)}:null;
+}
+
+function resolveFrame(f,prev,rec,locations) {
+  const out={...prev};
+  if(f.on){
+    const t=targetOf(rec,locations,f.on);
+    if(t){
+      const part=f.part??'body';
+      out.x=t.x;out.y=t.y+(t.actor?PARTS[part]:0)*t.size;
+      out.zoom=part==='face'?clamp(.36*H/(.40*t.size),1,4.5):part==='feet'?clamp(.32*H/(.32*t.size),1,4):clamp(.60*H/t.size,1,3);
+      out.ax=.5*W;out.ay=(part==='face'?.40:.47)*H;
+    }
+  }
+  if(f.x!==undefined)out.x=f.x*W;
+  if(f.y!==undefined)out.y=f.y*H;
+  if(f.zoom!==undefined)out.zoom=f.zoom;
+  if(f.roll!==undefined)out.roll=f.roll;
+  if(f.at){out.ax=f.at[0]*W;out.ay=f.at[1]*H;}
+  return out;
+}
+
+function blendFrames(a,b,v) {
+  return {x:mix(a.x,b.x,v),y:mix(a.y,b.y,v),zoom:Math.exp(mix(Math.log(a.zoom),Math.log(b.zoom),v)),roll:mix(a.roll,b.roll,v),ax:mix(a.ax,b.ax,v),ay:mix(a.ay,b.ay,v)};
+}
+
+function lens(rec,locations,time) {
+  const cam=rec.shot.camera;
+  if(typeof cam==='string')return identityLens;
+  const beat=rec.beat,span=Math.max(.001,beat.end-beat.start);
+  const home={x:W/2,y:H/2,zoom:1,roll:0,ax:W/2,ay:H/2};
+  let at=t=>{
+    const a=resolveFrame(cam.start||{},home,rec,locations);
+    if(!cam.end)return a;
+    return blendFrames(a,resolveFrame(cam.end,a,rec,locations),ease((t-beat.start)/span));
+  };
+  const moves=cam.moves.map(m=>({...m,time:cueTime(beat,m.cue)})).sort((a,b)=>a.time-b.time);
+  for(const m of moves){
+    const before=at,curve=curves[m.ease]||ease;
+    at=t=>{
+      if(t<m.time)return before(t);
+      const from=before(m.time);
+      return blendFrames(from,resolveFrame(m,from,rec,locations),m.cut?1:curve((t-m.time)/m.duration));
+    };
+  }
+  const f=at(time),sh=cam.shake;
+  let roll=f.roll+(sh?sh*1.1*Math.sin(time*6.7)+sh*.6*Math.sin(time*11.3):0);
+  const r=Math.abs(roll)*Math.PI/180;
+  // A rolled frame must still be covered by the stage on every corner.
+  const cover=Math.max(Math.cos(r)+H/W*Math.sin(r),W/H*Math.sin(r)+Math.cos(r));
+  const zoom=Math.max(f.zoom,1)*cover*(1+.035*sh);
+  let fx=f.x+(sh?sh*(9*Math.sin(time*8.1)+5*Math.sin(time*13.7+1)):0)/zoom;
+  let fy=f.y+(sh?sh*(7*Math.sin(time*9.3+2)+4*Math.sin(time*15.1)):0)/zoom;
+  const ax=f.ax,ay=f.ay;
+  fx=clamp(fx,ax/zoom,W-(W-ax)/zoom);fy=clamp(fy,ay/zoom,H-(H-ay)/zoom);
+  const rad=roll*Math.PI/180,cr=Math.cos(rad),sr=Math.sin(rad);
+  return {
+    zoom,offsetX:fx-W/2,
+    apply(c){c.translate(ax,ay);c.rotate(rad);c.scale(zoom,zoom);c.translate(-fx,-fy);},
+    toScreen(x,y){const dx=(x-fx)*zoom,dy=(y-fy)*zoom;return {x:ax+dx*cr-dy*sr,y:ay+dx*sr+dy*cr};},
+  };
+}
+
+// ---- Story-defined sets ---------------------------------------------------
+// Layers are original artwork painted back to front. depth 0 is the far
+// distance and barely moves; depth 1 travels with the actors. scroll moves a
+// layer sideways (fractions of the frame width per second), and repeat tiles it,
+// so a road, a river bank, or stars can stream past a moving vehicle.
+function drawCustomSet(c,set,data,cam,view,time,front) {
+  if(!front){
+    const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,set.sky[0]);g.addColorStop(1,set.sky[1]);
+    c.fillStyle=g;c.fillRect(-W,-H,3*W,3*H);
+  }
+  for(const layer of set.layers){
+    if(layer.front!==front)continue;
+    const art=data.art.get(layer.art);if(!art)continue;
+    const par=front?1:.25+.75*layer.depth;
+    const moved=cam.map(layer.x*W,layer.y*H);
+    const zoom=mix(1,cam.zoom,par),w=layer.w*W*zoom,h=layer.h*H*zoom;
+    // Parallax against the cinematic lens: far layers lag behind a pan; foreground leads it.
+    const lag=view.offsetX*(front?-.18:(1-layer.depth)*.55);
+    const cx=mix(layer.x*W,moved.x,par)+lag, cy=mix(layer.y*H,moved.y,par)+layer.bob*Math.sin(time*7.3+layer.x*9);
+    const shift=time*layer.scroll*W;
+    const xs=[];
+    if(layer.repeat){const start=((cx+shift)%w+w)%w-w;for(let x=start-w;x<W+2*w;x+=w)xs.push(x+w/2);}
+    else xs.push(cx+shift);
+    for(const x of xs){
+      c.save();c.translate(x-w/2,cy-h/2);c.scale(w/100,h/100);c.lineJoin='round';c.lineCap='round';custom(c,art,INK);c.restore();
+    }
+  }
+}
+
+function drawHeading(c,text,top,dark) {
+  let size=46;font(c,size,'BeanSerif');
+  while(c.measureText(text).width>640 && size>28){size-=2;font(c,size,'BeanSerif');}
+  c.save();c.textAlign='center';c.textBaseline='middle';
+  c.fillStyle=dark?'rgba(20,28,34,.55)':'rgba(225,182,126,.6)';c.fillText(text,361,top+2.5,660);
+  c.fillStyle=dark?'#f9e6bc':INK;c.fillText(text,360,top,660);
+  c.restore();
+}
+
 function scene(c,data,index,time,topBand) {
   const rec=data.shots[index],beat=rec.beat,shot=rec.shot,progress=clamp((time-beat.start)/Math.max(.001,beat.end-beat.start));
-  const cam=camera(shot,time,progress,index);
-  drawSetting(c,shot.set,cam.project,time);
+  const legacy=typeof shot.camera==='string'?shot.camera:shot.camera.base;
+  const cam=camera({...shot,camera:legacy},time,progress,index);
   const locations=[];
   for(const entry of [...rec.actors,...rec.props]){
     const item=place(entry,rec,data,cam,time,topBand);
-    if(item){locations.push(item);paintItem(c,item,rec,data.art);}
+    if(item)locations.push(item);
   }
+  const view=lens(rec,locations,time),own=data.sets.get(shot.set),dark=isDark(data,shot.set);
+  c.save();view.apply(c);
+  if(own)drawCustomSet(c,own,data,cam,view,time,false);
+  else drawSetting(c,shot.set,cam.project,time);
+  for(const item of locations)paintItem(c,item,rec,data.art);
+  if(own)drawCustomSet(c,own,data,cam,view,time,true);
   effects(c,rec,time,locations);
-  // Object labels stay outside the illustration and above the subtitle strip.
+  c.restore();
+  // Object labels stay outside the illustration and above the subtitle strip, at screen scale.
   c.save();
   for(const o of locations){
     const label=o.entry.item.label;if(!label || o.alpha<.35)continue;
+    const foot=view.toScreen(o.center,o.foot),head=view.toScreen(o.center,o.head);
+    if(foot.x<0||foot.x>W)continue;
     c.save();c.globalAlpha*=o.alpha;
-    const down=o.foot+64<=977,from=down?o.foot+3:o.head-3,to=clamp(from+(down?39:-39),topBand+22,956);
-    c.beginPath();c.moveTo(o.center,from);c.lineTo(o.center,to);c.strokeStyle=darkSets.has(shot.set)?'#bad0b7':'#8b7968';c.lineWidth=1.45;c.stroke();
-    tag(c,label,{x:o.center,y:to},darkSets.has(shot.set)?'dark':'light',305);c.restore();
+    const down=foot.y+64<=977,from=down?foot.y+3:head.y-3,to=clamp(from+(down?39:-39),topBand+22,956),x=down?foot.x:head.x;
+    c.beginPath();c.moveTo(x,from);c.lineTo(x,to);c.strokeStyle=dark?'#bad0b7':'#8b7968';c.lineWidth=1.45;c.stroke();
+    tag(c,label,{x,y:to},dark?'dark':'light',305);c.restore();
   }
   c.restore();
 }
@@ -324,28 +449,47 @@ function drawFrame(c,story,timeline,time) {
   const rec=data.shots[i],shot=rec.shot,beat=rec.beat,local=t-beat.start,duration=beat.end-beat.start;
   c.save();c.lineJoin='round';c.lineCap='round';
   const title=titleLayout(c,data,story.title),band=topReserve(i,shot,title);
-  scene(c,data,i,t,band);
-  if(i>0){
-    const prev=data.shots[i-1],span=Math.min(.26,duration*.18,(prev.beat.end-prev.beat.start)*.17);
-    if(local<span && span>.015){
-      // Composite the entire preceding shot as a single image so a dissolve
-      // preserves the opacity of its foreground ink and solid set geometry.
-      if(!data.transition)data.transition={index:-1,canvas:getCanvas().createCanvas(W,H)};
-      if(data.transition.index!==i){
-        const off=data.transition.canvas.getContext('2d');off.clearRect(0,0,W,H);
-        scene(off,data,i-1,Math.max(prev.beat.start,prev.beat.end-.001),topReserve(i-1,prev.shot,title));
-        data.transition.index=i;
-      }
-      c.save();c.globalAlpha*=1-ease(local/span);c.drawImage(data.transition.canvas,0,0,W,H);c.restore();
+  const kind=i>0?shot.transition:'cut',prev=i>0?data.shots[i-1]:null;
+  const previous=()=>{
+    // Composite the entire preceding shot as a single image so a dissolve
+    // preserves the opacity of its foreground ink and solid set geometry.
+    if(!data.transition)data.transition={index:-1,canvas:getCanvas().createCanvas(W,H)};
+    if(data.transition.index!==i){
+      const off=data.transition.canvas.getContext('2d');off.clearRect(0,0,W,H);
+      scene(off,data,i-1,Math.max(prev.beat.start,prev.beat.end-.001),topReserve(i-1,prev.shot,title));
+      data.transition.index=i;
+    }
+    return data.transition.canvas;
+  };
+  const whipSpan=Math.min(.3,duration*.3);
+  if(kind==='whip' && local<whipSpan){
+    // A whip pan: the old shot is flung out left while the new one streaks in.
+    const e=ease(local/whipSpan),offset=(1-e)*W;
+    c.save();c.translate(offset,0);scene(c,data,i,t,band);c.restore();
+    c.drawImage(previous(),offset-W,0,W,H);
+    c.save();c.globalAlpha*=.55*Math.sin(Math.PI*e);
+    for(let k=0;k<26;k++){const y=(k*53.7)%H,len=120+(k*37)%180;c.fillStyle=k%2?'rgba(255,240,205,.45)':'rgba(40,32,48,.35)';c.fillRect(((k*97)%W)-len/2,y,len,2+k%3);}
+    c.restore();
+  } else {
+    scene(c,data,i,t,band);
+    if(kind==='dissolve'){
+      const span=Math.min(.26,duration*.18,(prev.beat.end-prev.beat.start)*.17);
+      if(local<span && span>.015){c.save();c.globalAlpha*=1-ease(local/span);c.drawImage(previous(),0,0,W,H);c.restore();}
     }
   }
+  // Dip to black: the outgoing shot darkens, the incoming shot rises from black.
+  const next=data.shots[i+1],dip=.32;
+  let black=0;
+  if(kind==='fade' && local<dip)black=1-ease(local/dip);
+  if(next?.shot.transition==='fade' && duration-local<dip)black=Math.max(black,ease(1-(duration-local)/dip));
+  if(black>.001){c.save();c.globalAlpha*=black;c.fillStyle='#120f16';c.fillRect(0,0,W,H);c.restore();}
   if(i===0) {
     const end=Math.max(.19,Math.min(2.72,duration*.91)),fade=Math.min(.32,end*.31);
-    drawTitle(c,title,darkSets.has(shot.set),1-ease((local-end+fade)/fade));
+    drawTitle(c,title,isDark(data,shot.set),1-ease((local-end+fade)/fade));
   }
   if(shot.label){
     const ly=(i===0?Math.max(148,title.bottom+18):40)+25;
-    tag(c,shot.label,{x:W/2,y:ly},darkSets.has(shot.set)?'dark':'light',535);
+    drawHeading(c,shot.label,ly,isDark(data,shot.set));
   }
   drawCaption(c,rec,t);c.restore();
 }

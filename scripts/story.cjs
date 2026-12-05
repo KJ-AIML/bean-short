@@ -9,6 +9,9 @@ const catalog = {
   props: 'jar cup jug bowl key lantern gear book letter leaf seed tree star moon cloud drop umbrella kite balloon coin clock bell mirror prism crystal box rocket planet boat bridge flower magnet wheel feather light snowflake rope'.split(' '),
   motions: 'still bob float bounce slide spin pulse shake rise fall swing roll'.split(' '),
   poses: 'idle point wave think reach cheer surprise sad'.split(' '),
+  transitions: 'dissolve cut whip fade'.split(' '),
+  parts: 'face body feet'.split(' '),
+  eases: 'smooth snap linear'.split(' '),
 };
 
 function fail(at, message) { throw new Error(`${at}: ${message}`); }
@@ -98,6 +101,62 @@ function validateArt(value, at) {
   return { id: id(a.id, `${at}.id`), paths };
 }
 
+// A cinematic framing: where the virtual lens points inside the 720x1280 stage.
+function frame(raw, at, targets) {
+  const f = record(raw, at);
+  keys(f, ['x','y','on','part','zoom','roll','at'], at);
+  const out = {};
+  if (f.on !== undefined) out.on = choice(f.on, `${at}.on`, targets);
+  if (f.part !== undefined) { if (!out.on) fail(`${at}.part`, 'part needs an on target'); out.part = choice(f.part, `${at}.part`, catalog.parts); }
+  for (const k of ['x','y']) if (f[k] !== undefined) out[k] = number(f[k], `${at}.${k}`, 0, 1);
+  if (f.zoom !== undefined) out.zoom = number(f.zoom, `${at}.zoom`, 1, 6);
+  if (f.roll !== undefined) out.roll = number(f.roll, `${at}.roll`, -25, 25);
+  if (f.at !== undefined) {
+    const a = array(f.at, `${at}.at`, 2);
+    if (a.length !== 2) fail(`${at}.at`, 'expected [screenX, screenY]');
+    out.at = a.map((v, i) => number(v, `${at}.at[${i}]`, 0, 1));
+  }
+  return out;
+}
+
+function cinematicCamera(raw, words, targets, at) {
+  if (typeof raw === 'string') return choice(raw, at, catalog.cameras);
+  const c = record(raw, at);
+  keys(c, ['base','start','end','moves','shake'], at);
+  const out = { base: choice(c.base ?? 'wide', `${at}.base`, catalog.cameras), shake: number(c.shake ?? 0, `${at}.shake`, 0, 1) };
+  if (c.start !== undefined) out.start = frame(c.start, `${at}.start`, targets);
+  if (c.end !== undefined) out.end = frame(c.end, `${at}.end`, targets);
+  out.moves = array(c.moves ?? [], `${at}.moves`, 12).map((m, i) => {
+    const p = `${at}.moves[${i}]`, mv = record(m, p);
+    keys(mv, ['cue','cut','duration','ease','x','y','on','part','zoom','roll','at'], p);
+    const { cue, cut, duration, ease, ...rest } = mv;
+    return { cue: checkCue(cue, words, `${p}.cue`), cut: flag(cut ?? false, `${p}.cut`),
+      duration: number(duration ?? .9, `${p}.duration`, .05, 8), ease: choice(ease ?? 'smooth', `${p}.ease`, catalog.eases),
+      ...frame(rest, p, targets) };
+  });
+  return out;
+}
+
+function validateSet(value, at, artIds) {
+  const s = record(value, at);
+  keys(s, ['id','sky','dark','layers'], at);
+  const setId = id(s.id, `${at}.id`);
+  if (catalog.sets.includes(setId)) fail(`${at}.id`, `${setId} is a built-in setting; choose a new ID`);
+  const sky = array(s.sky ?? ['#f4dca6','#f8ecc9'], `${at}.sky`, 2).map((c, i) => color(c, `${at}.sky[${i}]`));
+  if (sky.length !== 2) fail(`${at}.sky`, 'expected [topColor, bottomColor]');
+  const layers = array(s.layers ?? [], `${at}.layers`, 40).map((raw, i) => {
+    const p = `${at}.layers[${i}]`, l = record(raw, p);
+    keys(l, ['art','x','y','w','h','depth','scroll','repeat','front','bob'], p);
+    const layer = { art: choice(l.art, `${p}.art`, artIds), x: number(l.x ?? .5, `${p}.x`, -1, 2), y: number(l.y ?? .5, `${p}.y`, -1, 2),
+      w: number(l.w ?? 1, `${p}.w`, .01, 6), depth: number(l.depth ?? .5, `${p}.depth`, 0, 1),
+      scroll: number(l.scroll ?? 0, `${p}.scroll`, -6, 6), repeat: flag(l.repeat ?? false, `${p}.repeat`),
+      front: flag(l.front ?? false, `${p}.front`), bob: number(l.bob ?? 0, `${p}.bob`, 0, 40) };
+    layer.h = number(l.h ?? layer.w * 720 / 1280, `${p}.h`, .01, 6);
+    return layer;
+  });
+  return { id: setId, sky, dark: flag(s.dark ?? false, `${at}.dark`), layers };
+}
+
 function placement(raw, kind, index, count, shotWords, accepted, at) {
   const obj = record(raw, at), actor = kind === 'actor', key = actor ? 'id' : 'kind';
   const common = ['x','y','size','toX','toY','toSize','cue','enter','motion','facing'];
@@ -108,7 +167,7 @@ function placement(raw, kind, index, count, shotWords, accepted, at) {
     x: number(obj.x ?? defaultX, `${at}.x`, 0, 1), y: number(obj.y ?? (actor ? .54 : .57), `${at}.y`, 0, 1),
     size: number(obj.size ?? (actor ? .70 : .31), `${at}.size`, .015, 2),
     motion: choice(obj.motion ?? 'still', `${at}.motion`, catalog.motions),
-    facing: choice(obj.facing ?? ((obj.x ?? defaultX) > .52 && actor ? 'left' : 'right'), `${at}.facing`, ['left','right']),
+    facing: choice(obj.facing ?? ((obj.x ?? defaultX) > .52 && actor ? 'left' : 'right'), `${at}.facing`, actor ? ['left','right','away'] : ['left','right']),
     enter: flag(obj.enter ?? false, `${at}.enter`),
   };
   if (actor) result.pose = choice(obj.pose ?? 'idle', `${at}.pose`, catalog.poses);
@@ -121,7 +180,7 @@ function placement(raw, kind, index, count, shotWords, accepted, at) {
 
 function validateStory(input) {
   const s = record(input, 'story');
-  keys(s, ['version','title','cast','art','shots','pace','music'], 'story');
+  keys(s, ['version','title','cast','art','sets','shots','pace','music'], 'story');
   if (s.version !== 1) fail('version', 'expected 1');
   const title = text(s.title, 'title', 150);
   const art = unique(array(s.art ?? [], 'art', 120).map((a,i) => validateArt(a, `art[${i}]`)), 'art');
@@ -134,16 +193,19 @@ function validateStory(input) {
     if (actor.accent !== undefined) result.accent = color(actor.accent, `${at}.accent`);
     return result;
   }), 'cast');
+  const sets = unique(array(s.sets ?? [], 'sets', 30).map((raw,i) => validateSet(raw, `sets[${i}]`, artIds)), 'sets');
+  const setIds = [...catalog.sets, ...sets.map(x => x.id)];
   const ids = cast.map(a => a.id), props = [...catalog.props, ...artIds];
   const shots = array(s.shots, 'shots', 60).map((raw,i) => {
     const at = `shots[${i}]`, sh = record(raw, at);
-    keys(sh, ['say','set','camera','focusX','focusY','label','actors','props','sounds','effect','cue'], at);
+    keys(sh, ['say','set','camera','transition','focusX','focusY','label','actors','props','sounds','effect','cue'], at);
     const say = text(sh.say, `${at}.say`, 3000);
     if (!wordKey(say)) fail(`${at}.say`, 'include spoken words');
     const words = say.split(' ').map(text=>({text}));
     const actors = array(sh.actors ?? [], `${at}.actors`, 20), objects = array(sh.props ?? [], `${at}.props`, 60);
     const shot = {
-      say, set: choice(sh.set, `${at}.set`, catalog.sets), camera: choice(sh.camera ?? 'push', `${at}.camera`, catalog.cameras),
+      say, set: choice(sh.set, `${at}.set`, setIds),
+      transition: choice(sh.transition ?? 'dissolve', `${at}.transition`, catalog.transitions),
       effect: choice(sh.effect ?? 'none', `${at}.effect`, catalog.effects),
       actors: actors.map((a,j) => placement(a,'actor',j,actors.length,words,ids,`${at}.actors[${j}]`)),
       props: objects.map((a,j) => placement(a,'prop',j,objects.length,words,props,`${at}.props[${j}]`)),
@@ -154,13 +216,15 @@ function validateStory(input) {
         return sound;
       }),
     };
+    const targets = [...shot.actors.map(a => a.id), ...shot.props.map(p => p.kind)];
+    shot.camera = cinematicCamera(sh.camera ?? 'push', words, targets, `${at}.camera`);
     for (const f of ['focusX','focusY']) if (sh[f] !== undefined) shot[f]=number(sh[f],`${at}.${f}`,0,1);
     if (sh.label !== undefined) shot.label=text(sh.label,`${at}.label`,80);
     if (sh.cue !== undefined) shot.cue=checkCue(sh.cue,words,`${at}.cue`);
     return shot;
   });
   if (!shots.length) fail('shots','supply at least one narrated shot');
-  return { version: 1, title, pace: number(s.pace ?? 1.06,'pace',.75,1.35), music: flag(s.music ?? true,'music'), cast, art, shots };
+  return { version: 1, title, pace: number(s.pace ?? 1.06,'pace',.75,1.35), music: flag(s.music ?? true,'music'), cast, art, sets, shots };
 }
 
 module.exports = { catalog, validateStory, wordKey, cueTime, cueIndex };
